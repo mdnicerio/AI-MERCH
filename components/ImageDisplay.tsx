@@ -1,10 +1,19 @@
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 
 interface ImageDisplayProps {
+  canvasRef: React.RefObject<HTMLCanvasElement>;
   generatedImage: string | null;
-  loadingAction: 'generate' | 'edit' | null;
+  loadingAction: 'generate' | 'edit' | 'view' | 'lighting' | 'upscale' | 'removeBg' | null;
   error: string | null;
+  textOverlay: string;
+  textColor: string;
+  fontSize: number;
+  fontFamily: string;
+  activeFilter: string;
+  scale: number;
+  position: { x: number; y: number };
+  setPosition: (position: { x: number; y: number }) => void;
 }
 
 const Placeholder: React.FC = () => (
@@ -17,22 +26,189 @@ const Placeholder: React.FC = () => (
   </div>
 );
 
-const Loader: React.FC<{ action: 'generate' | 'edit' }> = ({ action }) => (
-    <div className="flex flex-col items-center justify-center text-center">
-        <div className="w-16 h-16 border-4 border-dashed rounded-full animate-spin border-indigo-500"></div>
-        <p className="mt-4 text-lg font-semibold text-indigo-400">
-          {action === 'generate' ? 'Generating your masterpiece...' : 'Applying your edits...'}
-        </p>
-        <p className="text-sm text-gray-400">The AI is working its magic. This may take a moment.</p>
-    </div>
-);
+const Loader: React.FC<{ action: 'generate' | 'edit' | 'view' | 'lighting' | 'upscale' | 'removeBg' }> = ({ action }) => {
+    const messages = {
+        generate: 'Generating your masterpiece...',
+        edit: 'Applying your edits...',
+        view: 'Rendering new perspective...',
+        lighting: 'Adjusting the lighting...',
+        upscale: 'Upscaling image quality...',
+        removeBg: 'Removing background...',
+    };
+    const message = messages[action] || 'Working on it...';
 
-export const ImageDisplay: React.FC<ImageDisplayProps> = ({ generatedImage, loadingAction, error }) => {
+    return (
+        <div className="flex flex-col items-center justify-center text-center">
+            <div className="w-16 h-16 border-4 border-dashed rounded-full animate-spin border-indigo-500"></div>
+            <p className="mt-4 text-lg font-semibold text-indigo-400">
+              {message}
+            </p>
+            <p className="text-sm text-gray-400">The AI is working its magic. This may take a moment.</p>
+        </div>
+    );
+};
+
+const getCssFilterValue = (filterName: string): string => {
+    switch (filterName) {
+        case 'Grayscale': return 'grayscale(100%)';
+        case 'Sepia': return 'sepia(100%)';
+        case 'Vintage': return 'sepia(60%) contrast(110%) brightness(90%)';
+        case 'High Contrast': return 'contrast(180%)';
+        default: return 'none';
+    }
+};
+
+export const ImageDisplay: React.FC<ImageDisplayProps> = ({ 
+    canvasRef,
+    generatedImage, 
+    loadingAction, 
+    error, 
+    textOverlay, 
+    textColor, 
+    fontSize, 
+    fontFamily, 
+    activeFilter,
+    scale,
+    position,
+    setPosition 
+}) => {
+  const [textPosition, setTextPosition] = useState<{ x: number, y: number }>({ x: 250, y: 250 });
+  const [isDragging, setIsDragging] = useState(false);
+  const [dragStart, setDragStart] = useState<{ x: number, y: number }>({ x: 0, y: 0 });
+  const [isPanning, setIsPanning] = useState(false);
+  const [panStart, setPanStart] = useState<{ x: number, y: number }>({ x: 0, y: 0 });
+
+  const drawCanvas = () => {
+    const canvas = canvasRef.current;
+    if (!canvas || !generatedImage) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.src = generatedImage;
+    img.onload = () => {
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.filter = getCssFilterValue(activeFilter);
+      ctx.drawImage(img, position.x, position.y, img.naturalWidth * scale, img.naturalHeight * scale);
+
+      // Reset filter so it doesn't apply to the text
+      ctx.filter = 'none';
+
+      if (textOverlay) {
+        ctx.fillStyle = textColor;
+        ctx.font = `${fontSize}px ${fontFamily}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(textOverlay, textPosition.x, textPosition.y);
+      }
+    };
+  };
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+     if (!canvas || !generatedImage) return;
+    const img = new Image();
+    img.src = generatedImage;
+    img.onload = () => {
+        setTextPosition({x: img.naturalWidth / 2, y: img.naturalHeight / 2});
+    }
+  }, [generatedImage]);
+
+  useEffect(() => {
+    drawCanvas();
+  }, [generatedImage, textOverlay, textColor, fontSize, fontFamily, textPosition, activeFilter, scale, position]);
+
+  const isWithinText = (x: number, y: number) => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!ctx || !textOverlay) return false;
+
+    ctx.font = `${fontSize}px ${fontFamily}`;
+    const textMetrics = ctx.measureText(textOverlay);
+    const textWidth = textMetrics.width;
+    const textHeight = fontSize; // Approximation
+    
+    return (
+      x >= textPosition.x - textWidth / 2 &&
+      x <= textPosition.x + textWidth / 2 &&
+      y >= textPosition.y - textHeight / 2 &&
+      y <= textPosition.y + textHeight / 2
+    );
+  };
+  
+  const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const x = (e.clientX - rect.left) * (canvas.width / rect.width);
+    const y = (e.clientY - rect.top) * (canvas.height / rect.height);
+
+    if (isWithinText(x, y)) {
+      setIsDragging(true);
+      setDragStart({ x: x - textPosition.x, y: y - textPosition.y });
+    } else {
+      setIsPanning(true);
+      setPanStart({ x: x - position.x, y: y - position.y });
+    }
+  };
+
+  const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const x = (e.clientX - rect.left) * (canvas.width / rect.width);
+    const y = (e.clientY - rect.top) * (canvas.height / rect.height);
+    
+    if (isDragging) {
+      canvas.style.cursor = 'move';
+      setTextPosition({ x: x - dragStart.x, y: y - dragStart.y });
+    } else if (isPanning) {
+      canvas.style.cursor = 'grabbing';
+      
+      const newX = x - panStart.x;
+      const newY = y - panStart.y;
+
+      const imgWidth = canvas.width * scale;
+      const imgHeight = canvas.height * scale;
+      
+      const clampedX = Math.min(0, Math.max(newX, canvas.width - imgWidth));
+      const clampedY = Math.min(0, Math.max(newY, canvas.height - imgHeight));
+
+      setPosition({ x: clampedX, y: clampedY });
+    } else if (isWithinText(x, y)) {
+      canvas.style.cursor = 'move';
+    } else {
+      canvas.style.cursor = 'grab';
+    }
+  };
+
+  const handleMouseUp = () => {
+    const wasPanning = isPanning;
+    setIsDragging(false);
+    setIsPanning(false);
+    const canvas = canvasRef.current;
+    if (canvas && wasPanning) {
+        canvas.style.cursor = 'grab';
+    }
+  };
+
+  const handleMouseLeave = () => {
+     const canvas = canvasRef.current;
+     if (canvas) canvas.style.cursor = 'default';
+     setIsDragging(false);
+     setIsPanning(false);
+  };
+
   const handleDownload = () => {
-    if (!generatedImage) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
     const link = document.createElement('a');
-    link.href = generatedImage;
-    link.download = 'ai-mockup.png';
+    link.href = canvas.toDataURL('image/png');
+    link.download = 'ai-mockup-custom.png';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -58,7 +234,14 @@ export const ImageDisplay: React.FC<ImageDisplayProps> = ({ generatedImage, load
     return (
       <div className="w-full flex flex-col items-center space-y-4">
         <div className="w-full aspect-square bg-gray-900 rounded-lg overflow-hidden flex items-center justify-center">
-          <img src={generatedImage} alt="Generated Mockup" className="max-w-full max-h-full object-contain" />
+          <canvas
+            ref={canvasRef}
+            className="max-w-full max-h-full object-contain"
+            onMouseDown={handleMouseDown}
+            onMouseMove={handleMouseMove}
+            onMouseUp={handleMouseUp}
+            onMouseLeave={handleMouseLeave}
+          />
         </div>
         <button
           onClick={handleDownload}

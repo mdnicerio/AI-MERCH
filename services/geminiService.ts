@@ -12,23 +12,40 @@ const ai = new GoogleGenAI({ apiKey: API_KEY });
 export async function generateMockup(
   logoBase64: string,
   logoMimeType: string,
-  productDescription: string
+  productDescription: string,
+  background?: { base64: string; mimeType: string } | null,
+  view: string = 'front view'
 ): Promise<string> {
   try {
+    const parts: any[] = [
+      {
+        inlineData: {
+          data: logoBase64,
+          mimeType: logoMimeType,
+        },
+      },
+    ];
+
+    let promptText = `Create a photorealistic mockup of the ${view} of ${productDescription}, prominently featuring the first image provided (the logo). The logo should be placed naturally and realistically on the product.`;
+
+    if (background) {
+        parts.push({
+            inlineData: {
+                data: background.base64,
+                mimeType: background.mimeType,
+            }
+        });
+        promptText += ' Place the final product mockup onto the second image provided, which is the background. The composition should be seamless and realistic, with appropriate lighting and shadows. Ensure the final image is high-quality and suitable for print.';
+    } else {
+        promptText += ' The background should be a clean, neutral studio setting. Ensure the final image is high-quality and suitable for print.';
+    }
+
+    parts.push({ text: promptText });
+
     const response = await ai.models.generateContent({
       model: 'gemini-2.5-flash-image',
       contents: {
-        parts: [
-          {
-            inlineData: {
-              data: logoBase64,
-              mimeType: logoMimeType,
-            },
-          },
-          {
-            text: `Create a photorealistic mockup of ${productDescription}, prominently featuring the provided logo. The logo should be placed naturally and realistically on the product. Ensure the final image is high-quality and suitable for print.`,
-          },
-        ],
+        parts: parts,
       },
       config: {
         responseModalities: [Modality.IMAGE],

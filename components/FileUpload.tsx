@@ -65,7 +65,7 @@ export const FileUpload: React.FC<FileUploadProps> = ({ onFileSelect, selectedFi
         className={`flex flex-col items-center justify-center w-full h-48 border-2 border-gray-600 border-dashed rounded-lg cursor-pointer bg-gray-900 hover:bg-gray-800 transition duration-200 ${disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
       >
         {content}
-        <input id="dropzone-file" type="file" className="hidden" onChange={handleFileChange} accept="image/*" disabled={disabled} />
+        <input id="dropzone-file" type="file" className="hidden" onChange={handleFileChange} accept="image/png, image/jpeg, image/gif, image/svg+xml" disabled={disabled} />
       </label>
     </div>
   );
